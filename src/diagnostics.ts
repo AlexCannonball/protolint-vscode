@@ -2,6 +2,7 @@ import {
   commands,
   Diagnostic,
   DiagnosticSeverity,
+  Disposable,
   languages,
   TextDocumentChangeReason,
   Uri,
@@ -34,88 +35,65 @@ import type { ExtensionContext, TextDocument } from 'vscode';
  *
  * You can't instantiate more than one {@link Diagnostics}.
  */
-class Diagnostics {
-  private static readonly _diagnosticCollection =
-    languages.createDiagnosticCollection(DIAGNOSTICS_COLLECTION_NAME);
+class Diagnostics extends Disposable {
   private static _instance: Diagnostics | undefined;
-
+  readonly #diagnosticCollection = languages.createDiagnosticCollection(
+    DIAGNOSTICS_COLLECTION_NAME,
+  );
+  #disposables: Disposable[] = [];
   readonly #executableCache: ExecutableCache;
 
   private constructor(executableCache: ExecutableCache) {
+    super(() => {
+      Disposable.from(...this.#disposables).dispose();
+      this.#disposables = [];
+      this.#diagnosticCollection.dispose();
+      Diagnostics._instance = undefined;
+    });
+
     this.#executableCache = executableCache;
-  }
 
-  /**
-   * Instantiates diagnostics for `protolint`.
-   *
-   * @param context {@link ExtensionContext} for this extension.
-   */
-  public static async initialize(context: ExtensionContext): Promise<void> {
-    if (this._instance) {
-      return;
-    }
-
-    const { subscriptions: disposables } = context;
-    const diagnostics = new Diagnostics(
-      await ExecutableCache.getInstance(context),
-    );
-
-    this._instance = diagnostics;
-
-    disposables.push(
-      this._diagnosticCollection,
+    this.#disposables.push(
       commands.registerTextEditorCommand(
         EDITOR_COMMAND_LINT,
-        ({ document }) => {
-          void diagnostics.refresh(document);
-        },
+        ({ document }) => void this.refresh(document),
       ),
-    );
-
-    if (window.activeTextEditor) {
-      const { document } = window.activeTextEditor;
-
-      void diagnostics.refresh(document);
-    }
-
-    disposables.push(
-      registerCommand(COMMAND_LINT_DOCUMENTS, async function (documents) {
+      registerCommand(COMMAND_LINT_DOCUMENTS, async (documents) => {
         const uniqueDocuments = [...new Set(documents)];
 
         return Promise.allSettled(
-          uniqueDocuments.map(async (document) =>
-            diagnostics.refresh(document),
-          ),
+          uniqueDocuments.map(async (document) => this.refresh(document)),
         );
       }),
     );
 
     const watcher = workspace.createFileSystemWatcher(CONFIG_GLOB);
 
-    const handleConfigChange = function (configUri: Uri, eventType: string) {
+    const handleConfigChange = (configUri: Uri, eventType: string) => {
       logger.trace(
         `[File watcher] Config ${eventType} event:`,
         configUri.toString(),
       );
 
-      diagnostics.processConfigChange(configUri);
+      this.processConfigChange(configUri);
     };
 
-    disposables.push(watcher);
+    this.#disposables.push(watcher);
+
     watcher.onDidCreate(
       (configUri) => handleConfigChange(configUri, 'create'),
       undefined,
-      disposables,
+      this.#disposables,
     );
     watcher.onDidChange(
       (configUri) => handleConfigChange(configUri, 'change'),
       undefined,
-      disposables,
+      this.#disposables,
     );
     watcher.onDidDelete(
       (configUri) => handleConfigChange(configUri, 'delete'),
       undefined,
-      disposables,
+      this.#disposables,
     );
 
     workspace.onDidCloseTextDocument(
@@ -131,10 +109,10 @@ class Diagnostics {
           uri.toString(),
         );
 
-        this._diagnosticCollection.delete(uri);
+        this.#diagnosticCollection.delete(uri);
       },
       undefined,
-      disposables,
+      this.#disposables,
     );
 
     // Refresh the diagnostics including when the document language is changed
@@ -148,10 +126,10 @@ class Diagnostics {
           );
         }
 
-        await diagnostics.refresh(document);
+        await this.refresh(document);
       },
       undefined,
-      disposables,
+      this.#disposables,
     );
 
     workspace.onDidChangeTextDocument(
@@ -176,11 +154,11 @@ class Diagnostics {
           reason === TextDocumentChangeReason.Redo ||
           reason === TextDocumentChangeReason.Undo
         ) {
-          await diagnostics.refresh(document);
+          await this.refresh(document);
         }
       },
       undefined,
-      disposables,
+      this.#disposables,
     );
 
     workspace.onDidRenameFiles(
@@ -188,11 +166,11 @@ class Diagnostics {
         logger.trace(`[Diagnostics] Rename event for file(s):`, files);
 
         for (const { oldUri } of files) {
-          this._diagnosticCollection.delete(oldUri);
+          this.#diagnosticCollection.delete(oldUri);
         }
       },
       undefined,
-      disposables,
+      this.#disposables,
     );
 
     workspace.onDidChangeWorkspaceFolders(
@@ -203,17 +181,41 @@ class Diagnostics {
 
         const affectedDocuments = workspace.textDocuments.filter(
           ({ uri }) =>
-            this._diagnosticCollection.has(uri) &&
+            this.#diagnosticCollection.has(uri) &&
             affectedFolders.some((folder) => uri.toString().startsWith(folder)),
         );
 
         for (const document of affectedDocuments) {
-          await diagnostics.refresh(document);
+          await this.refresh(document);
         }
       },
       undefined,
-      disposables,
+      this.#disposables,
     );
+  }
+
+  /**
+   * Instantiates diagnostics for `protolint`.
+   *
+   * @param context {@link ExtensionContext} for this extension.
+   */
+  public static async initialize(context: ExtensionContext): Promise<void> {
+    if (this._instance) {
+      return;
+    }
+
+    const diagnostics = new Diagnostics(
+      await ExecutableCache.getInstance(context),
+    );
+
+    this._instance = diagnostics;
+    context.subscriptions.push(diagnostics);
+
+    if (window.activeTextEditor) {
+      const { document } = window.activeTextEditor;
+
+      void diagnostics.refresh(document);
+    }
   }
 
   processConfigChange(configUri: Uri): void {
@@ -221,7 +223,7 @@ class Diagnostics {
 
     const affectedDocuments = workspace.textDocuments.filter(
       ({ uri }) =>
-        Diagnostics._diagnosticCollection.has(uri) &&
+        this.#diagnosticCollection.has(uri) &&
         uri.toString().startsWith(dirname),
     );
 
@@ -246,7 +248,7 @@ class Diagnostics {
     const { uri } = document;
 
     if (!document.getText()) {
-      Diagnostics._diagnosticCollection.set(uri, []);
+      this.#diagnosticCollection.set(uri, []);
 
       return;
     }
@@ -282,7 +284,7 @@ class Diagnostics {
 
     switch (exitCode) {
       case ProtolintExitCode.Clear:
-        Diagnostics._diagnosticCollection.set(uri, []);
+        this.#diagnosticCollection.set(uri, []);
 
         return;
 
@@ -310,7 +312,7 @@ class Diagnostics {
           diagnostic.source = DIAGNOSTIC_SOURCE;
           diagnostic.code = RUNTIME_ERROR_CODE;
 
-          Diagnostics._diagnosticCollection.set(uri, [diagnostic]);
+          this.#diagnosticCollection.set(uri, [diagnostic]);
 
           return;
         }
@@ -329,7 +331,7 @@ class Diagnostics {
           (error) => new ProtolintDiagnostic(document, error),
         );
 
-        Diagnostics._diagnosticCollection.set(uri, diagnostics);
+        this.#diagnosticCollection.set(uri, diagnostics);
 
         return;
       }

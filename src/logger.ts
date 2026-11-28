@@ -19,9 +19,7 @@ const logLevelListener: TExtractListener<
 /**
  * Activates log output channel for the extension.
  */
-function activateLogging({
-  subscriptions: disposables,
-}: ExtensionContext): void {
+function activateLogging({ subscriptions }: ExtensionContext): void {
   if (activated) {
     logger.warn(
       '[Logger] Logging has been already activated, ignoring a duplicate request',
@@ -30,8 +28,7 @@ function activateLogging({
     return;
   }
 
-  disposables.push(logger);
-  logger.onDidChangeLogLevel(logLevelListener, undefined, disposables);
+  subscriptions.push(logger, logger.onDidChangeLogLevel(logLevelListener));
   logLevelListener(logger.logLevel);
 
   activated = true;
