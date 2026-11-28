@@ -477,4 +477,4 @@ function resolvePath(value: string, directory: string): string {
     : value;
 }
 
-export { CONFIG_COMMAND_KEY, CONFIG_COMMAND_SECTION, ExecutableCache };
+export { CONFIG_COMMAND_KEY, ExecutableCache };

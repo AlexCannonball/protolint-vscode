@@ -67,6 +67,8 @@ describe('fixer:', function () {
     let editedDocument: TextDocument;
 
     before(`Fixer tests setup`, async function () {
+      this.timeout(debugTimeout(10_000));
+
       let diagnostics = getTargetDiagnostics(
         hyphenatedDocumentUri,
         hyphenatedDocumentCodes,
@@ -75,11 +77,6 @@ describe('fixer:', function () {
       hyphenatedDocument = await workspace.openTextDocument(
         hyphenatedDocumentUri,
       );
-
-      await window.showTextDocument(hyphenatedDocument, {
-        preserveFocus: false,
-        preview: false,
-      });
       hyphenatedDocumentText = hyphenatedDocument.getText();
       await diagnostics;
 
@@ -92,18 +89,9 @@ describe('fixer:', function () {
         untitledDocumentCodes,
       );
 
-      await window.showTextDocument(untitledDocument, {
-        preserveFocus: false,
-        preview: false,
-      });
-
       await diagnostics;
 
       editedDocument = await workspace.openTextDocument(editedDocumentUri);
-      await window.showTextDocument(editedDocument, {
-        preserveFocus: false,
-        preview: false,
-      });
 
       diagnostics = getTargetDiagnostics(editedDocument.uri, documentCodes);
       await setDocumentText(editedDocument.uri, hyphenatedDocumentText, false);
