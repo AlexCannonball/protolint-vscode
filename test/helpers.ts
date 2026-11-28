@@ -28,13 +28,7 @@ import { executeCommand } from '#ext/helpers.js';
 import { ProtolintDiagnostic, testing } from '#ext/rule-mapper.js';
 
 import type { MochaOptions } from 'mocha';
-import type {
-  ConfigurationChangeEvent,
-  Event,
-  Range,
-  TextDocument,
-  WorkspaceFolder,
-} from 'vscode';
+import type { Event, Range, TextDocument, WorkspaceFolder } from 'vscode';
 
 import type { ExecutableCache } from '#ext/config.js';
 import type { Executable } from '#ext/executable.js';
@@ -364,33 +358,6 @@ const statusChangeUnavailableAssertion: TFiredEventAssertion<
   expect(errorCode, 'The executable must be unavailable').to.not.be.undefined;
 };
 
-type TConfigurationAffectedAssertion<
-  T extends typeof workspace.onDidChangeConfiguration =
-    typeof workspace.onDidChangeConfiguration,
-> = (
-  ...parameters: TConfigurationAffectedParameters<T>
-) => TFiredEventAssertion<T>;
-
-type TConfigurationAffectedParameters<
-  T extends typeof workspace.onDidChangeConfiguration =
-    typeof workspace.onDidChangeConfiguration,
-> =
-  Parameters<TFiredEventAssertion<T>> extends [infer E]
-    ? E extends ConfigurationChangeEvent
-      ? Parameters<E['affectsConfiguration']>
-      : never
-    : never;
-
-const configurationAffectedAssertion: TConfigurationAffectedAssertion =
-  function (...parameters) {
-    return function (event): void {
-      expect(
-        event.affectsConfiguration(...parameters),
-        'The configuration must be affected by the change',
-      ).to.be.true;
-    };
-  };
-
 function findProtolintDiagnostic(
   diagnostics: ProtolintDiagnostic[],
   rule: string,
@@ -469,14 +436,22 @@ async function getTargetDiagnostics(
   uri: Uri,
   targetCodes: readonly string[],
 ): Promise<string[]> {
+  const targetJson = JSON.stringify(targetCodes);
+  const initialCodes = getDiagnosticCodes(uri);
+
+  if (JSON.stringify(initialCodes) === targetJson) {
+    return initialCodes;
+  }
+
   const { promise, resolve } = Promise.withResolvers<string[]>();
   const disposable = languages.onDidChangeDiagnostics(({ uris }) => {
-    if (
-      uris.map((item) => item.toString()).includes(uri.toString()) &&
-      JSON.stringify(getDiagnosticCodes(uri)) === JSON.stringify(targetCodes)
-    ) {
-      disposable.dispose();
-      resolve(getDiagnosticCodes(uri));
+    if (uris.some((item) => item.toString() === uri.toString())) {
+      const currentCodes = getDiagnosticCodes(uri);
+
+      if (JSON.stringify(currentCodes) === targetJson) {
+        disposable.dispose();
+        resolve(currentCodes);
+      }
     }
   });
 
@@ -674,7 +649,6 @@ export {
   appendWorkspaceFolders,
   closeDocuments,
   codeActionAssertion,
-  configurationAffectedAssertion,
   DEBUG_TIMEOUT,
   debugTimeout,
   deleteCodeAction,

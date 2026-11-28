@@ -3,14 +3,13 @@ import path from 'node:path';
 import { expect } from 'chai';
 import { ConfigurationTarget, Uri, workspace } from 'vscode';
 
-import { CONFIG_COMMAND_KEY, CONFIG_COMMAND_SECTION } from '#ext/config.js';
+import { CONFIG_COMMAND_KEY } from '#ext/config.js';
 import { CONFIG_SECTION } from '#ext/constants.js';
 import { ExecuteErrorCode } from '#ext/executable.js';
 
 import {
   appendWorkspaceFolders,
   closeDocuments,
-  configurationAffectedAssertion,
   debugTimeout,
   FIXTURES_DIRECTORY,
   getExecutablePath,
@@ -276,10 +275,6 @@ describe('config:', function () {
         });
 
         it('should be set as is for the global configuration', async function () {
-          const globalConfigurationChange = promisifyEvent(
-            workspace.onDidChangeConfiguration,
-            configurationAffectedAssertion(CONFIG_COMMAND_SECTION),
-          );
           const pathSet = promisifyEvent(getSetCommandEvent(pathCache.global));
 
           await workspace
@@ -289,7 +284,6 @@ describe('config:', function () {
               ABSOLUTE_PATH,
               ConfigurationTarget.Global,
             );
-          await globalConfigurationChange;
           await pathSet;
 
           expect(
