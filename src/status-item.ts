@@ -1,4 +1,11 @@
-import { env, languages, LanguageStatusSeverity, Uri, window } from 'vscode';
+import {
+  Disposable,
+  env,
+  languages,
+  LanguageStatusSeverity,
+  Uri,
+  window,
+} from 'vscode';
 
 import { ExecutableCache } from './config.js';
 import {
@@ -8,12 +15,7 @@ import {
 import { ExecuteErrorCode } from './executable.js';
 import { executeCommand } from './helpers.js';
 
-import type {
-  Disposable,
-  ExtensionContext,
-  LanguageStatusItem,
-  TextEditor,
-} from 'vscode';
+import type { ExtensionContext, LanguageStatusItem, TextEditor } from 'vscode';
 
 import type { TExtensionCommands } from './constants.js';
 import type { Executable } from './executable.js';
@@ -107,18 +109,31 @@ type TExecutableStatusEvent = Executable['onDidChangeStatus'];
  *
  * Use {@link createInstance} to setup the {@link LanguageStatusItem} instance.
  */
-class LanguageStatusUpdater implements Disposable {
+class LanguageStatusUpdater extends Disposable {
   private static _instance: LanguageStatusUpdater | undefined;
-  #disposable?: ReturnType<TExecutableStatusEvent>;
+  #disposables: Disposable[] = [];
   #errorMessageShown: boolean;
   #executable?: Executable;
   readonly #executableCache: ExecutableCache;
+  #executableStatusListener?: ReturnType<TExecutableStatusEvent>;
   readonly #languageStatusItem: LanguageStatusItem;
 
   private constructor(
-    { subscriptions: disposables }: ExtensionContext,
+    { subscriptions }: ExtensionContext,
     executableCache: ExecutableCache,
   ) {
+    super(() => {
+      Disposable.from(...this.#disposables).dispose();
+      this.#disposables = [];
+
+      this.#executableStatusListener?.dispose();
+      this.#executableStatusListener = undefined;
+
+      this.#languageStatusItem.dispose();
+
+      LanguageStatusUpdater._instance = undefined;
+    });
+
     this.#languageStatusItem = languages.createLanguageStatusItem(
       'protolint',
       PROTOBUF_SELECTOR,
@@ -131,24 +146,24 @@ class LanguageStatusUpdater implements Disposable {
     this.#executableCache = executableCache;
 
     this.#attach(window.activeTextEditor);
-    disposables.push(this);
+    subscriptions.push(this);
 
     window.onDidChangeActiveTextEditor(
       (editor) => this.#attach(editor),
       undefined,
-      disposables,
+      this.#disposables,
     );
 
     this.#executableCache.onDidRemoveExecutable(
       () => this.#attach(window.activeTextEditor),
       undefined,
-      disposables,
+      this.#disposables,
     );
 
     this.#executableCache.onDidCreateExecutable(
       () => this.#attach(window.activeTextEditor),
       undefined,
-      disposables,
+      this.#disposables,
     );
   }
 
@@ -170,15 +185,6 @@ class LanguageStatusUpdater implements Disposable {
     return LanguageStatusUpdater._instance.#languageStatusItem;
   }
 
-  dispose(): void {
-    this.#disposable?.dispose();
-    this.#disposable = undefined;
-
-    this.#languageStatusItem.dispose();
-
-    LanguageStatusUpdater._instance = undefined;
-  }
-
   #attach(editor: TextEditor | undefined): void {
     if (editor && languages.match(PROTOBUF_SELECTOR, editor.document)) {
       this.#listen(this.#executableCache.getExecutable(editor.document.uri));
@@ -190,11 +196,11 @@ class LanguageStatusUpdater implements Disposable {
       return;
     }
 
-    this.#disposable?.dispose();
+    this.#executableStatusListener?.dispose();
 
     this.#executable = executable;
 
-    this.#disposable = this.#executable.onDidChangeStatus(
+    this.#executableStatusListener = this.#executable.onDidChangeStatus(
       this.#statusListener.bind(this),
     );
 

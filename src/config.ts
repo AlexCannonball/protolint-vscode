@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   commands,
   ConfigurationTarget,
+  Disposable,
   env,
   EventEmitter,
   Uri,
@@ -27,7 +28,6 @@ import {
 import { logger } from './logger.js';
 
 import type {
-  Disposable,
   Event,
   ExtensionContext,
   QuickPickItem,
@@ -81,7 +81,7 @@ type TFixCommandAction = (executable: Executable) => Thenable<unknown>;
  *
  * Please use {@link ExecutableCache.getInstance} to get the cache object.
  */
-class ExecutableCache implements Disposable {
+class ExecutableCache extends Disposable {
   private static _instance: ExecutableCache | undefined;
   readonly global;
 
@@ -116,19 +116,41 @@ class ExecutableCache implements Disposable {
   }
 
   readonly #createExecutableEvents = new EventEmitter<Executable>();
+  #disposables: Disposable[] = [];
   readonly #removeExecutableEvents = new EventEmitter<undefined>();
 
   #workspace: Executable | undefined;
   readonly #workspaceFolders = new Map<WorkspaceFolder, Executable>();
 
   private constructor(
-    { subscriptions: disposables }: ExtensionContext,
+    { subscriptions }: ExtensionContext,
     globalExecutable: Executable,
   ) {
+    super(() => {
+      Disposable.from(...this.#disposables).dispose();
+      this.#disposables = [];
+
+      this.#createExecutableEvents.dispose();
+      this.#removeExecutableEvents.dispose();
+
+      for (const [, executable] of this.#workspaceFolders) {
+        executable.dispose();
+      }
+      this.#workspaceFolders.clear();
+
+      this.#workspace?.dispose();
+      this.#workspace = undefined;
+
+      this.global.dispose();
+
+      ExecutableCache._instance = undefined;
+    });
+
     this.global = globalExecutable;
 
-    disposables.push(
-      this,
+    subscriptions.push(this);
+
+    this.#disposables.push(
       registerCommand(
         COMMAND_FIX_EXECUTABLE_COMMAND,
         (executable) => void this._fixCommand(executable),
@@ -142,7 +164,7 @@ class ExecutableCache implements Disposable {
         this._removeFolders(removed);
       },
       undefined,
-      disposables,
+      this.#disposables,
     );
 
     workspace.onDidChangeConfiguration(
@@ -174,7 +196,7 @@ class ExecutableCache implements Disposable {
         void executeCommand(COMMAND_LINT_DOCUMENTS, affectedDocuments);
       },
       undefined,
-      disposables,
+      this.#disposables,
     );
   }
 
@@ -208,18 +230,6 @@ class ExecutableCache implements Disposable {
     await ExecutableCache._instance._load(workspace.workspaceFolders ?? []);
 
     return ExecutableCache._instance;
-  }
-
-  dispose(): void {
-    this.#createExecutableEvents.dispose();
-    this.#removeExecutableEvents.dispose();
-
-    for (const [, executable] of this.#workspaceFolders) {
-      executable.dispose();
-    }
-
-    this.#workspace?.dispose();
-    this.global.dispose();
   }
 
   /**
