@@ -45,6 +45,9 @@ export const nConfig = {
     /** https://github.com/eslint-community/eslint-plugin-n/blob/master/docs/rules/prefer-promises/fs.md */
     'n/prefer-promises/fs': 'error',
 
+    /** https://github.com/eslint-community/eslint-plugin-n/blob/master/docs/rules/require-child-process-timeout.md */
+    'n/require-child-process-timeout': 'error',
+
     /** https://github.com/eslint-community/eslint-plugin-n/blob/master/docs/rules/no-sync.md */
     'no-sync': 'error',
   },
