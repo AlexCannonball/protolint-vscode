@@ -142,6 +142,6 @@
     "prettier": "3.10.3",
     "protolint": "^0.60.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.77.0"
   }
 }
